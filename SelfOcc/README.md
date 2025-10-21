@@ -148,6 +148,30 @@ python train.py --py-config config/nuscenes/nuscenes_occ.py \
     --grad-checkpoint
 ```
 
+### Deformable Sampling Cache
+Cache deformable cross-attention sampling offsets for efficiency:
+```bash
+python train.py --py-config config/nuscenes/nuscenes_occ.py \
+    --work-dir out/nuscenes/occ_train \
+    --cache-deformable-sampling
+```
+
+### Semantic Consistency Filter
+Filter semantic labels for temporal and multi-camera consistency:
+```bash
+python train.py --py-config config/nuscenes/nuscenes_occ.py \
+    --work-dir out/nuscenes/occ_train \
+    --sem-consistency
+```
+
+### Occupancy Flow Head
+Enable 3D voxel flow prediction for motion estimation:
+```bash
+python train.py --py-config config/nuscenes/nuscenes_occ.py \
+    --work-dir out/nuscenes/occ_train \
+    --occ-flow-head
+```
+
 ### Complete Example
 Combining all stabilizers for optimal performance:
 ```bash
@@ -164,6 +188,9 @@ python train.py --py-config config/nuscenes/nuscenes_occ.py \
     --sparsity-alpha 0.5 \
     --narrowband-eikonal \
     --eikonal-band 0.05 \
+    --cache-deformable-sampling \
+    --sem-consistency \
+    --occ-flow-head \
     --amp \
     --grad-checkpoint
 ```
