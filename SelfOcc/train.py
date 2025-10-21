@@ -232,7 +232,42 @@ def main(local_rank, args):
                 for loss_input_key, loss_input_val in cfg.loss_input_convertion.items():
                     loss_input.update({
                         loss_input_key: result_dict[loss_input_val]})
-                loss, loss_dict = loss_func(loss_input)
+                
+                # Apply motion masking if enabled
+                if args.use_motion_mask:
+                    from utils.motion_mask import get_motion_mask, compute_flow_consistency_loss
+                    
+                    # Get motion mask
+                    motion_batch = {
+                        'img': curr_imgs,
+                        'img_tprime': next_imgs,
+                        'flow': loss_input.get('flow', None),
+                        'semantic': loss_input.get('semantic', None)
+                    }
+                    motion_mask = get_motion_mask(motion_batch, args.mask_source)
+                    
+                    # Compute base loss
+                    base_loss, loss_dict = loss_func(loss_input)
+                    
+                    # Apply motion masking to depth and RGB losses
+                    static_mask = 1.0 - motion_mask
+                    masked_loss = static_mask * base_loss
+                    
+                    # Add flow consistency loss for motion regions
+                    if args.lambda_flow > 0 and 'flow' in motion_batch and motion_batch['flow'] is not None:
+                        flow_loss = compute_flow_consistency_loss(
+                            curr_imgs, next_imgs, motion_batch['flow'], motion_mask
+                        )
+                        total_loss = masked_loss.mean() + args.lambda_flow * flow_loss
+                        loss_dict['flow_consistency'] = flow_loss.item()
+                    else:
+                        total_loss = masked_loss.mean()
+                    
+                    loss_dict['motion_mask_mean'] = motion_mask.mean().item()
+                    loss_dict['static_mask_mean'] = static_mask.mean().item()
+                    loss = total_loss
+                else:
+                    loss, loss_dict = loss_func(loss_input)
 
                 loss = loss / grad_accumulation
             if not amp:
@@ -388,6 +423,49 @@ if __name__ == '__main__':
     parser.add_argument('--gradient-accumulation', type=int, default=1)
     parser.add_argument('--depth-metric', action='store_true', default=False)
     parser.add_argument('--dataset', type=str, default='nuscenes')
+    
+    # Motion/static masking
+    parser.add_argument('--use-motion-mask', action='store_true', default=False,
+                      help='Enable motion/static masking')
+    parser.add_argument('--mask-source', type=str, default='flow', choices=['flow', 'sem'],
+                      help='Source for motion mask: flow or semantic')
+    parser.add_argument('--lambda-flow', type=float, default=0.1,
+                      help='Weight for flow consistency loss')
+    parser.add_argument('--temporal-gap-schedule', type=str, default='',
+                      help='Temporal gap schedule like "1,1,2,2,3"')
+    
+    # Two-stage MVS
+    parser.add_argument('--two-stage-mvs', action='store_true', default=False,
+                      help='Enable two-stage MVS with coarse/fine sampling')
+    parser.add_argument('--coarse-samples', type=int, default=64,
+                      help='Number of coarse samples for two-stage MVS')
+    parser.add_argument('--fine-samples', type=int, default=64,
+                      help='Number of fine samples for two-stage MVS')
+    
+    # Occupancy regularizations
+    parser.add_argument('--sparsity-by-distance', action='store_true', default=True,
+                      help='Enable distance-weighted sparsity')
+    parser.add_argument('--sparsity-alpha', type=float, default=0.5,
+                      help='Alpha parameter for distance-weighted sparsity')
+    parser.add_argument('--narrowband-eikonal', action='store_true', default=True,
+                      help='Enable narrowband eikonal loss')
+    parser.add_argument('--eikonal-band', type=float, default=0.05,
+                      help='Band width for narrowband eikonal loss')
+    
+    # Optional features
+    parser.add_argument('--cache-deformable-sampling', action='store_true', default=False,
+                      help='Cache deformable sampling offsets')
+    parser.add_argument('--sem-consistency', action='store_true', default=False,
+                      help='Enable semantic consistency filtering')
+    parser.add_argument('--occ-flow-head', action='store_true', default=False,
+                      help='Enable occupancy flow head')
+    
+    # Training optimizations
+    parser.add_argument('--amp', action='store_true', default=True,
+                      help='Enable automatic mixed precision')
+    parser.add_argument('--grad-checkpoint', action='store_true', default=True,
+                      help='Enable gradient checkpointing')
+    
     args = parser.parse_args()
     
     ngpus = torch.cuda.device_count()
