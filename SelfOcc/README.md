@@ -96,6 +96,78 @@ Note that evaluating at a resolution (450\*800) of 1:2 against the raw image (90
 
 More details on more datasets are detailed in  [Run and Eval](docs/get_started.md).
 
+## Optional Stabilizers
+
+SelfOcc now includes several optional stabilization techniques to improve training stability and performance:
+
+### Motion/Static Masking
+Enable motion-aware training by masking static regions and adding flow consistency supervision:
+```bash
+python train.py --py-config config/nuscenes/nuscenes_occ.py \
+    --work-dir out/nuscenes/occ_train \
+    --use-motion-mask \
+    --mask-source flow \
+    --lambda-flow 0.1
+```
+
+### Temporal Curriculum Learning
+Progressive temporal gap scheduling for improved temporal consistency:
+```bash
+python train.py --py-config config/nuscenes/nuscenes_occ.py \
+    --work-dir out/nuscenes/occ_train \
+    --temporal-gap-schedule "1,1,2,2,3"
+```
+
+### Two-Stage MVS
+Coarse-to-fine sampling for improved depth estimation:
+```bash
+python train.py --py-config config/nuscenes/nuscenes_occ.py \
+    --work-dir out/nuscenes/occ_train \
+    --two-stage-mvs \
+    --coarse-samples 64 \
+    --fine-samples 64
+```
+
+### Occupancy Regularizations
+Distance-weighted sparsity and narrowband eikonal loss:
+```bash
+python train.py --py-config config/nuscenes/nuscenes_occ.py \
+    --work-dir out/nuscenes/occ_train \
+    --sparsity-by-distance \
+    --sparsity-alpha 0.5 \
+    --narrowband-eikonal \
+    --eikonal-band 0.05
+```
+
+### Training Optimizations
+Automatic mixed precision and gradient checkpointing:
+```bash
+python train.py --py-config config/nuscenes/nuscenes_occ.py \
+    --work-dir out/nuscenes/occ_train \
+    --amp \
+    --grad-checkpoint
+```
+
+### Complete Example
+Combining all stabilizers for optimal performance:
+```bash
+python train.py --py-config config/nuscenes/nuscenes_occ.py \
+    --work-dir out/nuscenes/occ_train \
+    --use-motion-mask \
+    --mask-source flow \
+    --lambda-flow 0.1 \
+    --temporal-gap-schedule "1,1,2,2,3" \
+    --two-stage-mvs \
+    --coarse-samples 64 \
+    --fine-samples 64 \
+    --sparsity-by-distance \
+    --sparsity-alpha 0.5 \
+    --narrowband-eikonal \
+    --eikonal-band 0.05 \
+    --amp \
+    --grad-checkpoint
+```
+
 ### Visualization
 
 Follow detailed instructions in [Visualization](docs/visualization.md).
