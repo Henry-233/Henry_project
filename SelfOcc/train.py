@@ -152,6 +152,17 @@ def main(local_rank, args):
     if args.sem_consistency:
         from data.sem_label import SemanticConsistencyPipeline
         semantic_consistency_pipeline = SemanticConsistencyPipeline()
+    
+    # Initialize occupancy flow head if enabled
+    occupancy_flow_head = None
+    if args.occ_flow_head:
+        from model.heads import create_occupancy_flow_head
+        occupancy_flow_head = create_occupancy_flow_head(
+            in_channels=256,  # Adjust based on your feature dimensions
+            hidden_channels=128,
+            flow_weight=0.1,
+            consistency_weight=0.5
+        ).cuda()
     max_num_epochs = cfg.max_epochs
     if cfg.get('multisteplr', False):
         scheduler = MultiStepLRScheduler(
@@ -365,6 +376,31 @@ def main(local_rank, args):
                         eikonal_loss = eikonal_loss_fn(loss_input)
                         loss = loss + eikonal_loss
                         loss_dict['narrowband_eikonal'] = eikonal_loss.item()
+                
+                # Apply occupancy flow head if enabled
+                if args.occ_flow_head and occupancy_flow_head is not None:
+                    # Extract occupancy features and compute flow
+                    if 'occupancy_features' in result_dict:
+                        occupancy_features = result_dict['occupancy_features']
+                        occupancy_t = loss_input.get('occupancy_t', None)
+                        occupancy_tprime = loss_input.get('occupancy_tprime', None)
+                        
+                        if occupancy_t is not None and occupancy_tprime is not None:
+                            flow_results = occupancy_flow_head(
+                                occupancy_features, occupancy_t, occupancy_tprime
+                            )
+                            
+                            # Add flow losses
+                            flow_losses = flow_results['flow_losses']
+                            flow_total_loss = flow_losses['total']
+                            loss = loss + flow_total_loss
+                            
+                            # Log individual flow losses
+                            for loss_name, loss_value in flow_losses.items():
+                                loss_dict[f'flow_{loss_name}'] = loss_value.item()
+                            
+                            # Store flow prediction for visualization
+                            result_dict['flow_prediction'] = flow_results['flow_prediction']
 
                 loss = loss / grad_accumulation
             if not amp:
