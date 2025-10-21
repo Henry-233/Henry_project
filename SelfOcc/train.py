@@ -146,6 +146,12 @@ def main(local_rank, args):
     if args.cache_deformable_sampling:
         from utils.deformable_cache import apply_deformable_caching
         apply_deformable_caching(raw_model, cache_enabled=True, cache_max_size=1000)
+    
+    # Initialize semantic consistency filter if enabled
+    semantic_consistency_pipeline = None
+    if args.sem_consistency:
+        from data.sem_label import SemanticConsistencyPipeline
+        semantic_consistency_pipeline = SemanticConsistencyPipeline()
     max_num_epochs = cfg.max_epochs
     if cfg.get('multisteplr', False):
         scheduler = MultiStepLRScheduler(
@@ -284,6 +290,27 @@ def main(local_rank, args):
                 for loss_input_key, loss_input_val in cfg.loss_input_convertion.items():
                     loss_input.update({
                         loss_input_key: result_dict[loss_input_val]})
+                
+                # Apply semantic consistency filtering if enabled
+                if args.sem_consistency and semantic_consistency_pipeline is not None:
+                    # Process semantic labels for consistency
+                    if 'semantic' in loss_input and loss_input['semantic'] is not None:
+                        semantic_maps = loss_input['semantic']
+                        camera_ids = [f'cam_{i}' for i in range(len(semantic_maps))]
+                        timestamps = [global_iter] * len(semantic_maps)  # Use global_iter as timestamp
+                        
+                        # Apply consistency filtering
+                        filtered_semantic = semantic_consistency_pipeline.process_semantic_labels(
+                            semantic_maps, camera_ids, timestamps
+                        )
+                        loss_input['semantic'] = filtered_semantic
+                        
+                        # Log consistency stats
+                        if i_iter % print_freq == 0:
+                            consistency_stats = semantic_consistency_pipeline.get_consistency_stats(
+                                semantic_maps, camera_ids, timestamps
+                            )
+                            logger.info(f'Semantic consistency rate: {consistency_stats["consistency_rate"]:.3f}')
                 
                 # Apply motion masking if enabled
                 if args.use_motion_mask:
