@@ -114,6 +114,23 @@ def main(local_rank, args):
     optimizer = build_optim_wrapper(my_model, cfg.optimizer)
     # cfg.loss.update({'writer': writer})
     loss_func = OPENOCC_LOSS.build(cfg.loss).cuda()
+    
+    # Initialize temporal curriculum and two-stage MVS
+    temporal_curriculum = None
+    two_stage_sampler = None
+    adaptive_ray_sampler = None
+    
+    if args.temporal_gap_schedule:
+        from utils.temporal_mvs import TemporalCurriculum
+        temporal_curriculum = TemporalCurriculum(args.temporal_gap_schedule)
+    
+    if args.two_stage_mvs:
+        from utils.temporal_mvs import TwoStageMVSSampler
+        two_stage_sampler = TwoStageMVSSampler(args.coarse_samples, args.fine_samples)
+    
+    if args.amp:
+        from utils.temporal_mvs import AdaptiveRaySampler
+        adaptive_ray_sampler = AdaptiveRaySampler()
     max_num_epochs = cfg.max_epochs
     if cfg.get('multisteplr', False):
         scheduler = MultiStepLRScheduler(
@@ -191,6 +208,10 @@ def main(local_rank, args):
         os.environ['eval'] = 'false'
         if hasattr(train_dataset_loader.sampler, 'set_epoch'):
             train_dataset_loader.sampler.set_epoch(epoch)
+        
+        # Update temporal curriculum epoch
+        if temporal_curriculum is not None:
+            temporal_curriculum.update_epoch(epoch)
         loss_list = []
         time.sleep(10)
         data_time_s = time.time()
