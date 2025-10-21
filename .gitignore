@@ -1,0 +1,90 @@
+# -----------------------------
+# Python cache
+# -----------------------------
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# -----------------------------
+# Virtual environments
+# -----------------------------
+.env
+.venv/
+env/
+venv/
+*.egg-info/
+*.egg
+
+# -----------------------------
+# Editors and OS files
+# -----------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# -----------------------------
+# Project-specific
+# -----------------------------
+# 实验输出结果
+output/
+outputs/
+runs/
+results/
+checkpoints/
+experiments/
+logs/
+wandb/
+tensorboard/
+
+# -----------------------------
+# Data (真实数据集路径)
+# -----------------------------
+# 如果数据集放在 SelfOcc/SelfOcc/ 下面，则写成：
+SelfOcc/dataset/
+SelfOcc/datasets/
+SelfOcc/data/
+SelfOcc/Data/
+SelfOcc/Datasets/
+
+# 如果数据集放在根目录下：
+dataset/
+datasets/
+data/
+Data/
+Datasets/
+
+# -----------------------------
+# 大型模型文件 / 中间结果
+# -----------------------------
+*.npy
+*.npz
+*.pt
+*.pth
+*.h5
+*.ckpt
+*.pkl
+*.bin
+*.tar
+*.zip
+*.rar
+
+# -----------------------------
+# Build cache
+# -----------------------------
+build/
+dist/
+*.so
+*.o
+*.a
+
+# -----------------------------
+# Temporary / Backup
+# -----------------------------
+*.bak
+*.old
+*.orig
+*.save
+notes/
+tmp/
