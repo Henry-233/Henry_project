@@ -289,6 +289,24 @@ def main(local_rank, args):
                     loss = total_loss
                 else:
                     loss, loss_dict = loss_func(loss_input)
+                
+                # Apply occupancy regularizations
+                if args.sparsity_by_distance or args.narrowband_eikonal:
+                    from loss.occupancy_losses import DistanceWeightedSparsityLoss, NarrowbandEikonalLoss
+                    
+                    # Add distance-weighted sparsity if enabled
+                    if args.sparsity_by_distance and 'sdf' in loss_input and 'depth_z' in loss_input:
+                        sparsity_loss_fn = DistanceWeightedSparsityLoss(alpha=args.sparsity_alpha)
+                        sparsity_loss = sparsity_loss_fn(loss_input)
+                        loss = loss + sparsity_loss
+                        loss_dict['distance_weighted_sparsity'] = sparsity_loss.item()
+                    
+                    # Add narrowband eikonal if enabled
+                    if args.narrowband_eikonal and 'sdf' in loss_input and 'eik_grad' in loss_input:
+                        eikonal_loss_fn = NarrowbandEikonalLoss(band_width=args.eikonal_band)
+                        eikonal_loss = eikonal_loss_fn(loss_input)
+                        loss = loss + eikonal_loss
+                        loss_dict['narrowband_eikonal'] = eikonal_loss.item()
 
                 loss = loss / grad_accumulation
             if not amp:
