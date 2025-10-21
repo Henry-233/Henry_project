@@ -131,6 +131,16 @@ def main(local_rank, args):
     if args.amp:
         from utils.temporal_mvs import AdaptiveRaySampler
         adaptive_ray_sampler = AdaptiveRaySampler()
+    
+    # Initialize AMP and gradient checkpointing
+    scaler = None
+    if args.amp:
+        scaler = torch.cuda.amp.GradScaler()
+    
+    # Apply gradient checkpointing to model if enabled
+    if args.grad_checkpoint:
+        from utils.gradient_checkpointing import enable_checkpointing_for_training
+        enable_checkpointing_for_training(raw_model, enable=True, strategy='selective')
     max_num_epochs = cfg.max_epochs
     if cfg.get('multisteplr', False):
         scheduler = MultiStepLRScheduler(
@@ -145,9 +155,11 @@ def main(local_rank, args):
             warmup_t=cfg.get('warmup_iters', 500),
             warmup_lr_init=1e-6,
             t_in_epochs=False)
-    amp = cfg.get('amp', False)
+    # Use CLI argument for AMP instead of config
+    amp = args.amp
     if amp:
-        scaler = torch.cuda.amp.GradScaler()
+        if scaler is None:  # Only create if not already created
+            scaler = torch.cuda.amp.GradScaler()
         os.environ['amp'] = 'true'
     else:
         os.environ['amp'] = 'false'
@@ -229,16 +241,30 @@ def main(local_rank, args):
             color_imgs = color_imgs.cuda()
             data_time_e = time.time()
 
-            with torch.cuda.amp.autocast(amp):
-                # forward + backward + optimize                
-                if args.dataset == 'nuscenes' and cfg.get('sem', False):
-                    sem_map = forward_openseed_model(openseed_model, curr_imgs[0] * 256., cfg.img_size)
-                    img_metas[0].update({'sem': sem_map})
-                
-                curr_feats, prev_feats, next_feats = curr_imgs, prev_imgs, next_imgs
+            # Handle CUDA OOM with dynamic NUM_RAYS adjustment
+            max_retries = 3
+            for attempt in range(max_retries):
+                try:
+                    with torch.cuda.amp.autocast(amp):
+                        # forward + backward + optimize                
+                        if args.dataset == 'nuscenes' and cfg.get('sem', False):
+                            sem_map = forward_openseed_model(openseed_model, curr_imgs[0] * 256., cfg.img_size)
+                            img_metas[0].update({'sem': sem_map})
+                        
+                        curr_feats, prev_feats, next_feats = curr_imgs, prev_imgs, next_imgs
 
-                result_dict = my_model(
-                    imgs=input_imgs, metas=img_metas, global_iter=global_iter)
+                        result_dict = my_model(
+                            imgs=input_imgs, metas=img_metas, global_iter=global_iter)
+                    break  # Success, exit retry loop
+                except torch.cuda.OutOfMemoryError as e:
+                    if attempt < max_retries - 1:
+                        torch.cuda.empty_cache()
+                        if adaptive_ray_sampler is not None:
+                            adaptive_ray_sampler.reduce_num_rays()
+                        print(f"CUDA OOM on attempt {attempt + 1}, retrying with reduced NUM_RAYS...")
+                        continue
+                    else:
+                        raise e
 
                 loss_input = {
                     'curr_imgs': curr_imgs,
