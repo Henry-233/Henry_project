@@ -141,6 +141,11 @@ def main(local_rank, args):
     if args.grad_checkpoint:
         from utils.gradient_checkpointing import enable_checkpointing_for_training
         enable_checkpointing_for_training(raw_model, enable=True, strategy='selective')
+    
+    # Apply deformable sampling cache if enabled
+    if args.cache_deformable_sampling:
+        from utils.deformable_cache import apply_deformable_caching
+        apply_deformable_caching(raw_model, cache_enabled=True, cache_max_size=1000)
     max_num_epochs = cfg.max_epochs
     if cfg.get('multisteplr', False):
         scheduler = MultiStepLRScheduler(
@@ -366,6 +371,17 @@ def main(local_rank, args):
                     detailed_loss.append(f'{loss_name}: {loss_value:.5f}')
                 detailed_loss = ', '.join(detailed_loss)
                 logger.info(detailed_loss)
+                
+                # Log cache statistics if deformable caching is enabled
+                if args.cache_deformable_sampling:
+                    from utils.deformable_cache import get_cache_statistics
+                    cache_stats = get_cache_statistics(raw_model)
+                    if cache_stats:
+                        cache_info = []
+                        for module_name, stats in cache_stats.items():
+                            cache_info.append(f'{module_name}: hit_rate={stats["hit_rate"]:.3f}, size={stats["cache_size"]}')
+                        logger.info('Cache stats: ' + ', '.join(cache_info))
+                
                 loss_list = []
             data_time_s = time.time()
             time_s = time.time()
